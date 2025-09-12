@@ -25,12 +25,6 @@ const { entrypoints, UI } = require("uxp");
 const { io } = require("./socket.io.js");
 const app = require("indesign");
 
-const {
-    parseAndRouteCommand,
-    checkRequiresActiveDocument,
-    getActiveDocumentSettings
-} = require("./commands/index.js");
-
 const APPLICATION = "indesign";
 const PROXY_URL = "http://localhost:3001";
 
@@ -45,13 +39,6 @@ const onCommandPacket = async (packet) => {
 
     try {
         //this will throw if an active document is required and not open
-        checkRequiresActiveDocument(command);
-
-        let response = await parseAndRouteCommand(command);
-
-        out.response = response;
-        out.status = "SUCCESS";
-        out.activeDocument = await getActiveDocumentSettings();
         //out.projectItems = await getProjectContentInfo();
         
     } catch (e) {
@@ -63,40 +50,67 @@ const onCommandPacket = async (packet) => {
 };
 
 function connectToServer() {
-    // Create new Socket.IO connection
-    socket = io(PROXY_URL, {
-        transports: ["websocket"],
-    });
+    console.log("🚀 Starting connection to:", PROXY_URL);
+    console.log(" Application:", APPLICATION);
+    
+    try {
+        // Add a promise rejection handler to catch any unhandled rejections
+        const originalConsoleError = console.error;
+        console.error = function(...args) {
+            console.log("🔍 Console.error called:", ...args);
+            originalConsoleError.apply(console, args);
+        };
 
-    socket.on("connect", () => {
-        updateButton();
-        console.log("Connected to server with ID:", socket.id);
-        socket.emit("register", { application: APPLICATION });
-    });
+        socket = io(PROXY_URL, {
+            transports: ["polling"], // Try polling instead of websocket
+            timeout: 10000,
+            forceNew: true,
+            autoConnect: true
+        });
 
-    socket.on("command_packet", async (packet) => {
-        console.log("Received command packet:", packet);
+        console.log("✅ Socket object created");
+        console.log(" Socket connected:", socket.connected);
+        console.log("🔄 Socket connecting:", socket.connecting);
+        
+        // Add a global unhandled promise rejection handler
+        window.addEventListener('unhandledrejection', function(event) {
+            console.error("🚨 Unhandled promise rejection:", event.reason);
+            console.error("🚨 Promise:", event.promise);
+            event.preventDefault(); // Prevent the default browser behavior
+        });
 
-        let response = await onCommandPacket(packet);
-        sendResponsePacket(response);
-    });
+        socket.on("connecting", () => {
+            console.log("🔄 Socket is connecting...");
+        });
 
-    socket.on("registration_response", (data) => {
-        console.log("Received response:", data);
-        //TODO: connect button here
-    });
+        socket.on("connect", () => {
+            updateButton();
+            console.log("✅ Connected to server with ID:", socket.id);
+            socket.emit("register", { application: APPLICATION });
+        });
 
-    socket.on("connect_error", (error) => {
-        updateButton();
-        console.error("Connection error:", error);
-    });
+        socket.on("connect_error", (error) => {
+            updateButton();
+            console.error("❌ Connection error:", error);
+            console.error("Error type:", error.type);
+            console.error("Error description:", error.description);
+            console.error("Error context:", error.context);
+        });
 
-    socket.on("disconnect", (reason) => {
-        updateButton();
-        console.log("Disconnected from server. Reason:", reason);
+        socket.on("disconnect", (reason) => {
+            updateButton();
+            console.log("🔌 Disconnected from server. Reason:", reason);
+        });
 
-        //TODO:connect button here
-    });
+        socket.on("error", (error) => {
+            console.error(" Socket error:", error);
+        });
+
+        console.log("📋 Socket:", socket);
+        
+    } catch (error) {
+        console.error("💥 Error creating socket:", error);
+    }
 
     return socket;
 }

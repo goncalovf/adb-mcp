@@ -28,10 +28,31 @@ const http = require('http');
 const { Server } = require('socket.io');
 const app = express();
 const server = http.createServer(app);
+// Add CORS middleware
+app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    
+    if (req.method === 'OPTIONS') {
+        res.sendStatus(200);
+    } else {
+        next();
+    }
+});
+
 const io = new Server(server, 
   {
-    transports: ["websocket"],
-    maxHttpBufferSize: 50 * 1024 * 1024
+    transports: ["websocket", "polling"], // Add polling support
+    maxHttpBufferSize: 50 * 1024 * 1024,
+    pingTimeout: 180000,
+    pingInterval: 25000,
+    cors: {
+      origin: "*",
+      methods: ["GET", "POST"],
+      allowedHeaders: ["*"],
+      credentials: true
+    }
   }
 );
 
@@ -60,6 +81,17 @@ io.on('connection', (socket) => {
       status: 'success', 
       message: `Registered for ${application}` 
     });
+  });
+
+  socket.on("connection_error", (err) => {
+    // the reason of the error, for example "xhr poll error"
+    console.log(err.message);
+  
+    // some additional description, for example the status code of the initial HTTP response
+    console.log(err.description);
+  
+    // some additional context, for example the XMLHttpRequest object
+    console.log(err.context);
   });
 
   socket.on('command_packet_response', ({ packet }) => {
